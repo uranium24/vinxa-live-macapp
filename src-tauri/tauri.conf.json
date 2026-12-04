@@ -12,9 +12,26 @@
   "app": {
     "windows": [
       {
-        "title": "vinxa-live",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "Vinxa Live",
+        "width": 960,
+        "height": 680,
+        "minWidth": 720,
+        "minHeight": 520,
+        "visible": true,
+        "focus": true
+      },
+      {
+        "label": "overlay",
+        "title": "Live Transcript",
+        "width": 500,
+        "height": 300,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "decorations": false,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": true
       }
     ],
     "security": {

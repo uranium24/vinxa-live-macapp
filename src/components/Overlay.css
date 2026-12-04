@@ -1,0 +1,171 @@
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.overlay-container {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  background-color: rgba(18, 20, 26, 0.92);
+  color: #f8fafc;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background-color: rgba(10, 12, 16, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  user-select: none;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.overlay-header:active {
+  cursor: grabbing;
+}
+
+.overlay-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overlay-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #64748b;
+}
+
+.overlay-dot.live {
+  background-color: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25);
+}
+
+.overlay-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(248, 250, 252, 0.85);
+}
+
+.overlay-close-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.overlay-close-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.overlay-close-btn:focus-visible,
+.overlay-jump-btn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.overlay-transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.overlay-empty {
+  color: rgba(248, 250, 252, 0.55);
+  font-size: 13px;
+  margin: auto 0;
+  text-align: center;
+}
+
+.overlay-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.overlay-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.overlay-speaker {
+  font-weight: 700;
+}
+
+.overlay-speaker.me {
+  color: #7dd3fc;
+}
+
+.overlay-speaker.other {
+  color: #a7f3d0;
+}
+
+.overlay-time {
+  color: rgba(248, 250, 252, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay-lang {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(248, 250, 252, 0.78);
+}
+
+.overlay-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #f8fafc;
+}
+
+.overlay-text.partial-text {
+  color: rgba(248, 250, 252, 0.6);
+  font-style: italic;
+}
+
+.overlay-jump-btn {
+  position: absolute;
+  bottom: 12px;
+  right: 14px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
