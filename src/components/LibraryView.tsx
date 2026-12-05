@@ -104,6 +104,32 @@ export function LibraryView() {
     }
   }
 
+  async function handleRelabelSegment(seg: TranscriptSegment) {
+    if (selectedId === null) return;
+    const nextSpeaker = seg.speaker === "Me" ? "Remote" : "Me";
+    setErrorMsg(null);
+    try {
+      await invoke("relabel_segment", {
+        sessionId: selectedId,
+        startMs: seg.start_ms,
+        endMs: seg.end_ms,
+        text: seg.text,
+        newSpeaker: nextSpeaker,
+      });
+      setSegments((prev) =>
+        prev.map((item) =>
+          item.start_ms === seg.start_ms &&
+          item.end_ms === seg.end_ms &&
+          item.text === seg.text
+            ? { ...item, speaker: nextSpeaker }
+            : item,
+        ),
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   const selectedSession = sessions.find((s) => s.id === selectedId) ?? null;
 
   return (
@@ -240,25 +266,35 @@ export function LibraryView() {
                     No finalized segments saved in this session.
                   </p>
                 ) : (
-                  segments.map((seg, idx) => (
-                    <article
-                      key={`${seg.start_ms}-${idx}`}
-                      className="segment-row"
-                    >
-                      <div className="segment-meta">
-                        <span className="speaker-tag me">{seg.speaker}</span>
-                        <span className="timestamp-tag">
-                          {formatMs(seg.start_ms)}
-                        </span>
-                        {seg.language && (
-                          <span className="lang-badge">
-                            {seg.language.toUpperCase()}
+                  segments.map((seg, idx) => {
+                    const isMe = seg.speaker === "Me";
+                    return (
+                      <article
+                        key={`${seg.start_ms}-${idx}`}
+                        className={`segment-row bubble ${isMe ? "align-me" : "align-remote"}`}
+                      >
+                        <div className="segment-meta">
+                          <button
+                            type="button"
+                            className={`speaker-toggle-btn ${isMe ? "me" : "other"}`}
+                            onClick={() => handleRelabelSegment(seg)}
+                            title="Click to toggle speaker (Me / Remote)"
+                          >
+                            {seg.speaker}
+                          </button>
+                          <span className="timestamp-tag">
+                            {formatMs(seg.start_ms)}
                           </span>
-                        )}
-                      </div>
-                      <p className="segment-text">{seg.text}</p>
-                    </article>
-                  ))
+                          {seg.language && (
+                            <span className="lang-badge">
+                              {seg.language.toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <p className="segment-text">{seg.text}</p>
+                      </article>
+                    );
+                  })
                 )}
               </div>
             </>

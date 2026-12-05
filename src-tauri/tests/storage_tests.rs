@@ -74,3 +74,26 @@ fn rejects_bad_rows() {
     drop(db);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn relabels_segment_and_updates_fts() {
+    let path = temp_db("relabel");
+    let db = SqliteStorage::open(&path, &KEY).unwrap();
+    let id = db.save_session("Dual speaker call", 200).unwrap();
+    let s = seg("Please share the quarterly deck", 1000);
+    db.save_segment(id, &s).unwrap();
+
+    let updated = db
+        .relabel_segment(id, s.start_ms, s.end_ms, &s.text, "Remote")
+        .unwrap();
+    assert_eq!(updated, 1);
+
+    let loaded = db.load_segments(id).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].speaker, "Remote");
+
+    // FTS trigger keeps speaker searchable after relabeling.
+    assert_eq!(db.search_transcripts("Remote").unwrap().len(), 1);
+    drop(db);
+    let _ = std::fs::remove_file(path);
+}

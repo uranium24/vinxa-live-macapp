@@ -22,8 +22,9 @@ pub struct ModelStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct SavedAppSettings {
-    model_path: Option<String>,
+pub struct SavedAppSettings {
+    pub model_path: Option<String>,
+    pub shortcuts: Option<std::collections::HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,26 +124,39 @@ fn settings_file_path(app: &AppHandle) -> Option<PathBuf> {
         .map(|d| d.join("settings.json"))
 }
 
-pub fn load_saved_model_path(app: &AppHandle) -> Option<PathBuf> {
-    let path = settings_file_path(app)?;
-    let raw = std::fs::read_to_string(path).ok()?;
-    let parsed: SavedAppSettings = serde_json::from_str(&raw).ok()?;
-    parsed.model_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from)
+pub fn load_app_settings(app: &AppHandle) -> SavedAppSettings {
+    let Some(path) = settings_file_path(app) else {
+        return SavedAppSettings::default();
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return SavedAppSettings::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
 }
 
-pub fn save_model_path_setting(app: &AppHandle, model_path: &Path) -> Result<(), String> {
+pub fn save_app_settings(app: &AppHandle, settings: &SavedAppSettings) -> Result<(), String> {
     let path = settings_file_path(app)
         .ok_or_else(|| "Could not resolve app data directory for settings".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create settings directory: {e}"))?;
     }
-    let payload = SavedAppSettings {
-        model_path: Some(model_path.to_string_lossy().to_string()),
-    };
-    let json = serde_json::to_string_pretty(&payload)
+    let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("Failed to serialize settings: {e}"))?;
     std::fs::write(path, json).map_err(|e| format!("Failed to save settings: {e}"))
+}
+
+pub fn load_saved_model_path(app: &AppHandle) -> Option<PathBuf> {
+    load_app_settings(app)
+        .model_path
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn save_model_path_setting(app: &AppHandle, model_path: &Path) -> Result<(), String> {
+    let mut current = load_app_settings(app);
+    current.model_path = Some(model_path.to_string_lossy().to_string());
+    save_app_settings(app, &current)
 }
 
 /// Inspects a candidate model file's size and magic header bytes.

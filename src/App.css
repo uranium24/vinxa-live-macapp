@@ -242,6 +242,12 @@ kbd {
   border-color: transparent;
 }
 
+.status-chip.paused {
+  color: var(--warn);
+  background-color: var(--warn-bg);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
 .status-chip.danger,
 .status-chip.live {
   color: var(--danger);
@@ -298,6 +304,12 @@ kbd {
 .alert-banner.warn {
   background-color: var(--warn-bg);
   border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text-primary);
+}
+
+.alert-banner.info {
+  background-color: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.35);
   color: var(--text-primary);
 }
 
@@ -368,6 +380,24 @@ kbd {
 .btn-danger {
   background-color: var(--danger);
   color: #ffffff;
+}
+
+.control-btn {
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.control-btn.btn-danger {
+  border-color: transparent;
+}
+
+.control-btn.resume-highlight {
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .btn-primary:disabled,
@@ -536,6 +566,59 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.segment-row.bubble {
+  max-width: 86%;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-elevated);
+}
+
+.segment-row.bubble.align-me {
+  align-self: flex-end;
+  border-right: 3px solid #3b82f6;
+  background-color: rgba(59, 130, 246, 0.1);
+}
+
+.segment-row.bubble.align-remote {
+  align-self: flex-start;
+  border-left: 3px solid #10b981;
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.speaker-toggle-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.speaker-toggle-btn:hover {
+  border-color: var(--border);
+  background-color: var(--bg-surface);
+}
+
+.speaker-toggle-btn.me {
+  color: #60a5fa;
+}
+
+.speaker-toggle-btn.other {
+  color: #34d399;
+}
+
+.select-input.full-width {
+  max-width: none;
+  width: 100%;
+}
+
+.remote-label-input {
+  width: 140px;
 }
 
 .segment-meta {
@@ -779,4 +862,48 @@ kbd {
   font-size: 11.5px;
   color: var(--text-secondary);
   word-break: break-all;
+}
+
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.shortcut-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shortcut-name {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.shortcut-error {
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
+.shortcut-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rebind-active {
+  border-color: var(--accent);
+  color: var(--accent);
 }

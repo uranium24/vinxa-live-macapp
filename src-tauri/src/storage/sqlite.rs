@@ -127,6 +127,26 @@ impl Storage for SqliteStorage {
         rows.collect()
     }
 
+    fn relabel_segment(
+        &self,
+        session_id: i64,
+        start_ms: i64,
+        end_ms: i64,
+        text: &str,
+        new_speaker: &str,
+    ) -> StorageResult<usize> {
+        let changed = self.conn.execute(
+            "UPDATE segments SET speaker = ?5
+             WHERE id = (
+               SELECT id FROM segments
+               WHERE session_id = ?1 AND start_ms = ?2 AND end_ms = ?3 AND text = ?4
+               ORDER BY id LIMIT 1
+             )",
+            params![session_id, start_ms, end_ms, text, new_speaker],
+        )?;
+        Ok(changed)
+    }
+
     fn search_transcripts(&self, query: &str) -> StorageResult<Vec<Session>> {
         search::search(&self.conn, query)
     }

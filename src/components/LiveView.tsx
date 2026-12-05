@@ -3,8 +3,9 @@ import { formatMs } from "../hooks/useTranscript";
 import type {
   AudioDeviceInfo,
   ModelStatus,
+  ShortcutStatus,
   TranscriptSegment,
-  TranscriptionStatusPayload,
+  TranscriptionStateEvent,
 } from "../types/transcript";
 
 interface LiveViewProps {
@@ -12,17 +13,24 @@ interface LiveViewProps {
   partial: TranscriptSegment | null;
   audioLevel: number;
   fallingBehind: boolean;
-  status: TranscriptionStatusPayload;
+  stateEvent: TranscriptionStateEvent;
+  elapsedMs: number;
   mockActive: boolean;
   modelStatus: ModelStatus | null;
+  shortcuts: ShortcutStatus[];
   devices: AudioDeviceInfo[];
   selectedDevice: string;
+  hasRemoteSource: boolean;
+  remoteLabel: string;
   onSelectDevice: (name: string) => void;
   onRefreshDevices: () => void;
   onChooseModelFile: () => void;
   onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
   onStop: () => void;
   onStartMock: () => void;
+  onRelabelSegment: (seg: TranscriptSegment, newSpeaker: string) => void;
   onClear: () => void;
   errorMsg: string | null;
 }
@@ -32,43 +40,43 @@ export function LiveView({
   partial,
   audioLevel,
   fallingBehind,
-  status,
+  stateEvent,
+  elapsedMs,
   mockActive,
   modelStatus,
+  shortcuts,
   devices,
   selectedDevice,
+  hasRemoteSource,
+  remoteLabel,
   onSelectDevice,
   onRefreshDevices,
   onChooseModelFile,
   onStart,
+  onPause,
+  onResume,
   onStop,
   onStartMock,
+  onRelabelSegment,
   onClear,
   errorMsg,
 }: LiveViewProps) {
-  const isListening = status.state === "listening";
-  const isLoading =
-    status.state === "loading" || modelStatus?.status === "loading";
-  const isActive = isListening || isLoading || mockActive;
+  const phase = stateEvent.state;
+  const isListening = phase === "listening";
+  const isPaused = phase === "paused";
+  const isStopping = phase === "stopping";
+  const isModelLoading =
+    phase === "loading" || modelStatus?.status === "loading";
+  const isSessionOpen = isListening || isPaused || isStopping;
+  const isBusy = isSessionOpen || isModelLoading || mockActive;
   const modelMissingOrError =
     modelStatus !== null &&
     (modelStatus.status === "missing" || modelStatus.status === "error");
 
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [autoScroll, setAutoScroll] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [micBannerDismissed, setMicBannerDismissed] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!isListening && !mockActive) {
-      return;
-    }
-    setElapsedSec(0);
-    const id = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isListening, mockActive]);
 
   useEffect(() => {
     if (autoScroll && feedRef.current) {
@@ -100,14 +108,24 @@ export function LiveView({
     }
   }
 
+  function shortcutDisplay(id: string, fallback: string): string {
+    return shortcuts.find((s) => s.id === id)?.display ?? fallback;
+  }
+
   function getStatusChip(): { label: string; tone: string } {
     if (isListening || mockActive) {
       return { label: "Listening", tone: "live" };
     }
-    if (isLoading) {
+    if (isPaused) {
+      return { label: "Paused", tone: "paused" };
+    }
+    if (isStopping) {
+      return { label: "Stopping...", tone: "warn" };
+    }
+    if (isModelLoading) {
       return { label: "Loading model...", tone: "warn" };
     }
-    if (modelStatus?.status === "error" || status.state === "error") {
+    if (modelStatus?.status === "error") {
       return { label: "Model error", tone: "danger" };
     }
     if (modelStatus?.status === "missing") {
@@ -119,8 +137,18 @@ export function LiveView({
     return { label: "Checking model...", tone: "neutral" };
   }
 
+  function toggleSpeaker(seg: TranscriptSegment) {
+    const targetRemote = remoteLabel.trim() || "Remote";
+    const nextSpeaker = seg.speaker === "Me" ? targetRemote : "Me";
+    onRelabelSegment(seg, nextSpeaker);
+  }
+
   const chip = getStatusChip();
   const meterPct = Math.round(Math.min(1, Math.max(0, audioLevel)) * 100);
+  const startKey = shortcutDisplay("start_transcription", "⌥⌘S");
+  const pauseKey = shortcutDisplay("toggle_pause", "⌥⌘P");
+  const stopKey = shortcutDisplay("stop_transcription", "⌥⌘X");
+  const overlayKey = shortcutDisplay("toggle_overlay", "⌥⌘R");
 
   return (
     <div className="view-shell">
@@ -129,7 +157,7 @@ export function LiveView({
           <h1 className="view-title">Live Transcription</h1>
           <p className="view-subtitle">
             Local Whisper large-v3-turbo · Toggle floating overlay with{" "}
-            <kbd>⌥⌘R</kbd>
+            <kbd>{overlayKey}</kbd>
           </p>
         </div>
         <span className={`status-chip ${chip.tone}`} role="status">
@@ -161,6 +189,23 @@ export function LiveView({
         </div>
       )}
 
+      {!hasRemoteSource && !micBannerDismissed && (
+        <div className="alert-banner info row-between" role="status">
+          <span>
+            Mic only: speaker audio may be labelled as Me. Use headphones or set
+            a Remote source in Settings.
+          </span>
+          <button
+            type="button"
+            className="btn-ghost small"
+            onClick={() => setMicBannerDismissed(true)}
+            aria-label="Dismiss mic-only notice"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {fallingBehind && isListening && (
         <div className="alert-banner warn" role="status">
           Falling behind real time — merging audio windows to keep up.
@@ -175,30 +220,39 @@ export function LiveView({
 
       <section className="controls-bar" aria-label="Recording controls">
         <div className="primary-controls">
-          {!isListening && !mockActive ? (
-            <button
-              type="button"
-              className="btn-primary record-btn"
-              onClick={onStart}
-              disabled={modelMissingOrError || isLoading}
-            >
-              <span className="record-dot" aria-hidden="true" />
-              {isLoading ? "Loading model..." : "Start"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-danger record-btn"
-              onClick={onStop}
-              disabled={mockActive}
-            >
-              <span className="record-dot pulsing" aria-hidden="true" />
-              Stop
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-primary record-btn"
+            onClick={onStart}
+            disabled={isBusy || modelMissingOrError}
+            title={`Start transcription (${startKey})`}
+          >
+            <span className="record-dot" aria-hidden="true" />
+            {isModelLoading ? "Loading..." : "Start"}
+          </button>
+
+          <button
+            type="button"
+            className={`btn-ghost control-btn ${isPaused ? "resume-highlight" : ""}`}
+            onClick={isPaused ? onResume : onPause}
+            disabled={!isListening && !isPaused}
+            title={`${isPaused ? "Resume" : "Pause"} transcription (${pauseKey})`}
+          >
+            {isPaused ? "Resume" : "Pause"}
+          </button>
+
+          <button
+            type="button"
+            className="btn-danger control-btn"
+            onClick={onStop}
+            disabled={(!isListening && !isPaused) || mockActive}
+            title={`Stop & save session (${stopKey})`}
+          >
+            {isStopping ? "Saving..." : "Stop"}
+          </button>
 
           <div className="timer-box" aria-label="Elapsed recording time">
-            {formatMs(elapsedSec * 1000)}
+            {formatMs(elapsedMs)}
           </div>
 
           <div className="meter-wrap" title="Microphone input level">
@@ -223,7 +277,7 @@ export function LiveView({
               className="select-input"
               value={selectedDevice}
               onChange={(e) => onSelectDevice(e.target.value)}
-              disabled={isActive}
+              disabled={isBusy}
               aria-label="Microphone device"
             >
               <option value="">System Default Mic</option>
@@ -239,12 +293,12 @@ export function LiveView({
             type="button"
             className="btn-ghost"
             onClick={onRefreshDevices}
-            disabled={isActive}
+            disabled={isBusy}
             title="Refresh microphone list"
           >
             Refresh
           </button>
-          {!isActive && (
+          {!isBusy && (
             <button
               type="button"
               className="btn-ghost"
@@ -261,6 +315,7 @@ export function LiveView({
         <div className="transcript-toolbar">
           <span className="toolbar-count">
             {segments.length} {segments.length === 1 ? "segment" : "segments"}
+            {segments.length > 0 && " · Click a speaker badge to relabel"}
           </span>
           <div className="toolbar-actions">
             <button
@@ -293,40 +348,52 @@ export function LiveView({
               <div className="empty-state">
                 <p className="empty-headline">Press Start and speak</p>
                 <p className="empty-hint">
-                  Audio is captured from your microphone and transcribed
-                  locally on your Mac with Whisper large-v3-turbo.
+                  Audio is captured locally and transcribed on your Mac with
+                  Whisper large-v3-turbo.
                 </p>
               </div>
             ) : (
               <>
-                {segments.map((seg, idx) => (
+                {segments.map((seg, idx) => {
+                  const isMe = seg.speaker === "Me";
+                  return (
+                    <article
+                      key={`${seg.start_ms}-${idx}`}
+                      className={`segment-row bubble ${isMe ? "align-me" : "align-remote"}`}
+                    >
+                      <div className="segment-meta">
+                        <button
+                          type="button"
+                          className={`speaker-toggle-btn ${isMe ? "me" : "other"}`}
+                          onClick={() => toggleSpeaker(seg)}
+                          title="Click to toggle speaker (Me / Remote)"
+                        >
+                          {seg.speaker}
+                        </button>
+                        <span className="timestamp-tag">
+                          {formatMs(seg.start_ms)}
+                        </span>
+                        {seg.language && (
+                          <span className="lang-badge">
+                            {seg.language.toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="segment-text">{seg.text}</p>
+                    </article>
+                  );
+                })}
+
+                {partial && (
                   <article
-                    key={`${seg.start_ms}-${idx}`}
-                    className="segment-row"
+                    className={`segment-row bubble partial ${partial.speaker === "Me" ? "align-me" : "align-remote"}`}
                   >
                     <div className="segment-meta">
                       <span
-                        className={`speaker-tag ${seg.speaker === "Me" ? "me" : "other"}`}
+                        className={`speaker-tag ${partial.speaker === "Me" ? "me" : "other"}`}
                       >
-                        {seg.speaker}
+                        {partial.speaker}
                       </span>
-                      <span className="timestamp-tag">
-                        {formatMs(seg.start_ms)}
-                      </span>
-                      {seg.language && (
-                        <span className="lang-badge">
-                          {seg.language.toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <p className="segment-text">{seg.text}</p>
-                  </article>
-                ))}
-
-                {partial && (
-                  <article className="segment-row partial">
-                    <div className="segment-meta">
-                      <span className="speaker-tag me">{partial.speaker}</span>
                       <span className="timestamp-tag">
                         {formatMs(partial.start_ms)}
                       </span>

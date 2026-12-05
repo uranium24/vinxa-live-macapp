@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ModelStatus,
+  SegmentRelabeledEvent,
   TranscriptSegment,
-  TranscriptionStatusPayload,
+  TranscriptionStateEvent,
 } from "../types/transcript";
 
 export function formatMs(ms: number): string {
@@ -26,10 +28,14 @@ export function useTranscript() {
   const [partial, setPartial] = useState<TranscriptSegment | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [fallingBehind, setFallingBehind] = useState<boolean>(false);
-  const [status, setStatus] = useState<TranscriptionStatusPayload>({
+  const [stateEvent, setStateEvent] = useState<TranscriptionStateEvent>({
     state: "idle",
+    session_id: null,
+    elapsed_ms: 0,
+    has_remote: false,
     message: null,
   });
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [liveModelStatus, setLiveModelStatus] = useState<ModelStatus | null>(
     null,
   );
@@ -39,6 +45,17 @@ export function useTranscript() {
     let isMounted = true;
     const unlisteners: Array<() => void> = [];
 
+    invoke<TranscriptionStateEvent>("get_transcription_state")
+      .then((initial) => {
+        if (isMounted) {
+          setStateEvent(initial);
+          setElapsedMs(initial.elapsed_ms);
+        }
+      })
+      .catch(() => {
+        // Ignore outside Tauri runtime
+      });
+
     Promise.all([
       listen<TranscriptSegment>("transcript-partial", (event) => {
         if (!isMounted) return;
@@ -47,7 +64,24 @@ export function useTranscript() {
       listen<TranscriptSegment>("transcript-segment", (event) => {
         if (!isMounted) return;
         setPartial(null);
-        setSegments((prev) => [...prev, event.payload]);
+        setSegments((prev) => {
+          const next = [...prev, event.payload];
+          next.sort((a, b) => a.start_ms - b.start_ms);
+          return next;
+        });
+      }),
+      listen<SegmentRelabeledEvent>("segment-relabeled", (event) => {
+        if (!isMounted) return;
+        const p = event.payload;
+        setSegments((prev) =>
+          prev.map((seg) =>
+            seg.start_ms === p.start_ms &&
+            seg.end_ms === p.end_ms &&
+            seg.text === p.text
+              ? { ...seg, speaker: p.speaker }
+              : seg,
+          ),
+        );
       }),
       listen<number>("audio-level", (event) => {
         if (!isMounted) return;
@@ -57,12 +91,15 @@ export function useTranscript() {
         if (!isMounted) return;
         setFallingBehind(Boolean(event.payload));
       }),
-      listen<TranscriptionStatusPayload>("transcription-status", (event) => {
+      listen<TranscriptionStateEvent>("transcription-state", (event) => {
         if (!isMounted) return;
-        setStatus(event.payload);
+        setStateEvent(event.payload);
+        setElapsedMs(event.payload.elapsed_ms);
         if (event.payload.state !== "listening") {
           setPartial(null);
-          setFallingBehind(false);
+          if (event.payload.state === "idle") {
+            setFallingBehind(false);
+          }
         }
       }),
       listen<ModelStatus>("model-status", (event) => {
@@ -72,7 +109,13 @@ export function useTranscript() {
       listen("mock-capture-finished", () => {
         if (!isMounted) return;
         setMockActive(false);
-        setStatus({ state: "idle", message: null });
+        setStateEvent((prev) => ({
+          ...prev,
+          state: "idle",
+          session_id: null,
+          elapsed_ms: 0,
+          message: null,
+        }));
       }),
     ]).then((fns) => {
       if (isMounted) {
@@ -88,6 +131,33 @@ export function useTranscript() {
     };
   }, []);
 
+  useEffect(() => {
+    if (stateEvent.state !== "listening" && !mockActive) {
+      return;
+    }
+    const baseMs = stateEvent.elapsed_ms;
+    const syncedAt = Date.now();
+    const id = window.setInterval(() => {
+      setElapsedMs(baseMs + (Date.now() - syncedAt));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [stateEvent.state, stateEvent.elapsed_ms, mockActive]);
+
+  const relabelLocal = useCallback(
+    (seg: TranscriptSegment, newSpeaker: string) => {
+      setSegments((prev) =>
+        prev.map((item) =>
+          item.start_ms === seg.start_ms &&
+          item.end_ms === seg.end_ms &&
+          item.text === seg.text
+            ? { ...item, speaker: newSpeaker }
+            : item,
+        ),
+      );
+    },
+    [],
+  );
+
   const clear = useCallback(() => {
     setSegments([]);
     setPartial(null);
@@ -98,11 +168,13 @@ export function useTranscript() {
     partial,
     audioLevel,
     fallingBehind,
-    status,
+    stateEvent,
+    elapsedMs,
     liveModelStatus,
     mockActive,
     setMockActive,
-    setStatus,
+    setStateEvent,
+    relabelLocal,
     clear,
   };
 }

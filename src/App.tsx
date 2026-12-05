@@ -9,6 +9,8 @@ import type {
   AppSettings,
   AudioDeviceInfo,
   ModelStatus,
+  ShortcutStatus,
+  TranscriptSegment,
 } from "./types/transcript";
 import "./App.css";
 
@@ -25,6 +27,14 @@ function loadInitialSettings(): AppSettings {
         language: typeof parsed.language === "string" ? parsed.language : "auto",
         deviceName:
           typeof parsed.deviceName === "string" ? parsed.deviceName : "",
+        remoteDeviceName:
+          typeof parsed.remoteDeviceName === "string"
+            ? parsed.remoteDeviceName
+            : "",
+        remoteLabel:
+          typeof parsed.remoteLabel === "string" && parsed.remoteLabel.trim()
+            ? parsed.remoteLabel
+            : "Remote",
       };
     }
   } catch {
@@ -33,6 +43,8 @@ function loadInitialSettings(): AppSettings {
   return {
     language: "auto",
     deviceName: "",
+    remoteDeviceName: "",
+    remoteLabel: "Remote",
   };
 }
 
@@ -42,6 +54,7 @@ function App() {
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [polledModelStatus, setPolledModelStatus] =
     useState<ModelStatus | null>(null);
+  const [shortcuts, setShortcuts] = useState<ShortcutStatus[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const {
@@ -49,11 +62,13 @@ function App() {
     partial,
     audioLevel,
     fallingBehind,
-    status,
+    stateEvent,
+    elapsedMs,
     liveModelStatus,
     mockActive,
     setMockActive,
-    setStatus,
+    setStateEvent,
+    relabelLocal,
     clear,
   } = useTranscript();
 
@@ -77,10 +92,20 @@ function App() {
     }
   }, []);
 
+  const refreshShortcuts = useCallback(async () => {
+    try {
+      const list = await invoke<ShortcutStatus[]>("get_shortcut_statuses");
+      setShortcuts(list);
+    } catch {
+      // Ignore outside Tauri runtime
+    }
+  }, []);
+
   useEffect(() => {
     refreshDevices();
     refreshModelStatus();
-  }, [refreshDevices, refreshModelStatus]);
+    refreshShortcuts();
+  }, [refreshDevices, refreshModelStatus, refreshShortcuts]);
 
   useEffect(() => {
     try {
@@ -88,13 +113,19 @@ function App() {
     } catch {
       // Ignore storage failure
     }
+    invoke("set_capture_preferences", {
+      deviceName: settings.deviceName || null,
+      remoteDeviceName: settings.remoteDeviceName || null,
+      remoteLabel: settings.remoteLabel || "Remote",
+      language: settings.language === "auto" ? null : settings.language,
+    }).catch(() => {});
   }, [settings]);
 
   useEffect(() => {
-    if (status.state === "error" && status.message) {
-      setErrorMsg(status.message);
+    if (stateEvent.state === "idle" && stateEvent.message) {
+      setErrorMsg(stateEvent.message);
     }
-  }, [status]);
+  }, [stateEvent]);
 
   async function handleChooseModelFile() {
     setErrorMsg(null);
@@ -126,12 +157,31 @@ function App() {
     try {
       await invoke<number>("start_transcription", {
         deviceName: settings.deviceName || null,
+        remoteDeviceName: settings.remoteDeviceName || null,
+        remoteLabel: settings.remoteLabel || "Remote",
         language: settings.language === "auto" ? null : settings.language,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(msg);
-      setStatus({ state: "error", message: msg });
+    }
+  }
+
+  async function handlePause() {
+    setErrorMsg(null);
+    try {
+      await invoke("pause_transcription");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleResume() {
+    setErrorMsg(null);
+    try {
+      await invoke("resume_transcription");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -148,15 +198,64 @@ function App() {
     setErrorMsg(null);
     clear();
     setMockActive(true);
-    setStatus({ state: "listening", message: "Running mock demo..." });
+    setStateEvent((prev) => ({
+      ...prev,
+      state: "listening",
+      session_id: null,
+      elapsed_ms: 0,
+      message: "Running mock demo...",
+    }));
     try {
       await invoke("start_mock_capture");
     } catch (err) {
       setMockActive(false);
-      setStatus({ state: "idle", message: null });
+      setStateEvent((prev) => ({
+        ...prev,
+        state: "idle",
+        session_id: null,
+        elapsed_ms: 0,
+        message: null,
+      }));
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   }
+
+  async function handleRelabelSegment(
+    seg: TranscriptSegment,
+    newSpeaker: string,
+  ) {
+    if (stateEvent.session_id !== null) {
+      try {
+        await invoke("relabel_segment", {
+          sessionId: stateEvent.session_id,
+          startMs: seg.start_ms,
+          endMs: seg.end_ms,
+          text: seg.text,
+          newSpeaker,
+        });
+        return;
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    }
+    relabelLocal(seg, newSpeaker);
+  }
+
+  async function handleUpdateShortcut(id: string, shortcut: string) {
+    const updated = await invoke<ShortcutStatus[]>("update_shortcut", {
+      id,
+      shortcut,
+    });
+    setShortcuts(updated);
+  }
+
+  async function handleResetShortcuts() {
+    const updated = await invoke<ShortcutStatus[]>("reset_shortcuts");
+    setShortcuts(updated);
+  }
+
+  const overlayShortcut =
+    shortcuts.find((s) => s.id === "toggle_overlay")?.display ?? "⌥⌘R";
 
   return (
     <div className="app-layout">
@@ -200,7 +299,7 @@ function App() {
 
         <div className="sidebar-footer">
           <span>Overlay</span>
-          <kbd>⌥⌘R</kbd>
+          <kbd>{overlayShortcut}</kbd>
         </div>
       </aside>
 
@@ -211,19 +310,26 @@ function App() {
             partial={partial}
             audioLevel={audioLevel}
             fallingBehind={fallingBehind}
-            status={status}
+            stateEvent={stateEvent}
+            elapsedMs={elapsedMs}
             mockActive={mockActive}
             modelStatus={modelStatus}
+            shortcuts={shortcuts}
             devices={devices}
             selectedDevice={settings.deviceName}
+            hasRemoteSource={Boolean(settings.remoteDeviceName)}
+            remoteLabel={settings.remoteLabel}
             onSelectDevice={(deviceName) =>
               setSettings((prev) => ({ ...prev, deviceName }))
             }
             onRefreshDevices={refreshDevices}
             onChooseModelFile={handleChooseModelFile}
             onStart={handleStart}
+            onPause={handlePause}
+            onResume={handleResume}
             onStop={handleStop}
             onStartMock={handleStartMock}
+            onRelabelSegment={handleRelabelSegment}
             onClear={clear}
             errorMsg={errorMsg}
           />
@@ -236,10 +342,13 @@ function App() {
             settings={settings}
             onChange={setSettings}
             modelStatus={modelStatus}
+            shortcuts={shortcuts}
             devices={devices}
             onRefreshDevices={refreshDevices}
             onRefreshModel={refreshModelStatus}
             onChooseModelFile={handleChooseModelFile}
+            onUpdateShortcut={handleUpdateShortcut}
+            onResetShortcuts={handleResetShortcuts}
           />
         )}
       </main>
